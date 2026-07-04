@@ -1,7 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import {ActivityIndicator, StyleSheet, Text, View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
-import {PatientPayload, predictSimulated, PredictResponse} from '../api';
+import {PatientPayload, predictOnDevice, PredictResponse} from '../api';
 import {
   DiagnosisProgress,
   runDiagnosisProgress,
@@ -24,7 +24,7 @@ export function DiagnosisProgressScreen({body, onComplete, onError}: Props) {
     (async () => {
       try {
         const [out] = await Promise.all([
-          predictSimulated(body),
+          predictOnDevice(body),
           runDiagnosisProgress((step, pct) => {
             if (!cancelled) {
               setStepIndex(step);

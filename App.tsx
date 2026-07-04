@@ -1,11 +1,11 @@
 /**
  * Malaria clinical assist — bare React Native (no Expo).
- * Uses a local simulated predictor (no backend required).
+ * On-device TFLite inference with versioned OTA model updates.
  *
  * @format
  */
 
-import React, {useCallback, useState} from 'react';
+import React, {useCallback, useEffect, useState} from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -18,6 +18,7 @@ import {
 import {SafeAreaProvider, SafeAreaView} from 'react-native-safe-area-context';
 import {PredictResponse, PatientPayload} from './src/api';
 import {AnimatedPressable} from './src/components/AnimatedPressable';
+import {DateField} from './src/components/DateField';
 import {FormField} from './src/components/FormField';
 import {SectionCard} from './src/components/SectionCard';
 import {SelectField} from './src/components/SelectField';
@@ -25,10 +26,25 @@ import {YesNoField} from './src/components/YesNoField';
 import {WelcomeScreens} from './src/components/WelcomeScreens';
 import {DiagnosisProgressScreen} from './src/screens/DiagnosisProgressScreen';
 import {DiagnosisResultScreen} from './src/screens/DiagnosisResultScreen';
+import {modelManager} from './src/ml/modelManager';
 import {shadow, theme} from './src/theme';
+import {generatePatientId} from './src/utils/generatePatientId';
 
 const GENDER = ['Male', 'Female'] as const;
 const SEASON = ['Dry', 'Rainy'] as const;
+const HEALTH_FACILITIES = [
+  'Kisabagwa HC II',
+  'Mbaraara HC II',
+  'Kasomoro HC II',
+  'Kibaire HC II',
+  'Kiseke HC II',
+  'Kyabasengya HC II',
+  'Kitana HC II',
+  'Bombo HCII',
+  'Kibiro HCII',
+  'Kyakapeya HCII',
+] as const;
+const HEALTH_FACILITY_OTHER = 'Other';
 
 type DiagnosisScreen = 'form' | 'progress' | 'result';
 
@@ -50,6 +66,16 @@ function DiagnosisFlow() {
   const [screen, setScreen] = useState<DiagnosisScreen>('form');
   const [pendingBody, setPendingBody] = useState<PatientPayload | null>(null);
   const [result, setResult] = useState<PredictResponse | null>(null);
+  const [modelVersion, setModelVersion] = useState<string | null>(null);
+
+  useEffect(() => {
+    modelManager.initialize().then(() => {
+      setModelVersion(modelManager.getActiveModelVersion());
+      return modelManager.checkForUpdates();
+    }).then(() => {
+      setModelVersion(modelManager.getActiveModelVersion());
+    });
+  }, []);
 
   const handleProgressComplete = useCallback((out: PredictResponse) => {
     setResult(out);
@@ -89,6 +115,7 @@ function DiagnosisFlow() {
       style={styles.flex}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <MalariaForm
+        modelVersion={modelVersion}
         onRunDiagnosis={body => {
           setPendingBody(body);
           setScreen('progress');
@@ -98,9 +125,19 @@ function DiagnosisFlow() {
   );
 }
 
-function MalariaForm({onRunDiagnosis}: {onRunDiagnosis: (body: PatientPayload) => void}) {
+function MalariaForm({
+  modelVersion,
+  onRunDiagnosis,
+}: {
+  modelVersion: string | null;
+  onRunDiagnosis: (body: PatientPayload) => void;
+}) {
   const [patientId, setPatientId] = useState('');
-  const [healthFacilityName, setHealthFacilityName] = useState('');
+  const [patientIdReady, setPatientIdReady] = useState(false);
+  const [healthFacilityChoice, setHealthFacilityChoice] = useState<string>(
+    HEALTH_FACILITIES[0],
+  );
+  const [otherHealthFacilityName, setOtherHealthFacilityName] = useState('');
   const [dateOfVisit, setDateOfVisit] = useState('');
 
   const [age, setAge] = useState('25');
@@ -122,6 +159,22 @@ function MalariaForm({onRunDiagnosis}: {onRunDiagnosis: (body: PatientPayload) =
   const [exposureRisk, setExposureRisk] = useState('No');
   const [householdMalariaHistory, setHouseholdMalariaHistory] = useState('No');
 
+  useEffect(() => {
+    let cancelled = false;
+    setPatientIdReady(false);
+
+    generatePatientId().then(id => {
+      if (!cancelled) {
+        setPatientId(id);
+        setPatientIdReady(true);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const onDiagnose = useCallback(() => {
     const ageNum = parseInt(age, 10);
     if (Number.isNaN(ageNum) || ageNum < 0 || ageNum > 120) {
@@ -135,9 +188,30 @@ function MalariaForm({onRunDiagnosis}: {onRunDiagnosis: (body: PatientPayload) =
         ? null
         : fd;
 
+    const healthFacilityName =
+      healthFacilityChoice === HEALTH_FACILITY_OTHER
+        ? otherHealthFacilityName.trim()
+        : healthFacilityChoice;
+
+    if (
+      healthFacilityChoice === HEALTH_FACILITY_OTHER &&
+      healthFacilityName === ''
+    ) {
+      Alert.alert(
+        'Health facility name required',
+        'Enter the health facility name.',
+      );
+      return;
+    }
+
+    if (!patientIdReady || patientId.trim() === '') {
+      Alert.alert('Patient ID', 'Still generating patient ID. Please wait.');
+      return;
+    }
+
     onRunDiagnosis({
       patient_id: patientId.trim(),
-      health_facility_name: healthFacilityName.trim(),
+      health_facility_name: healthFacilityName,
       date_of_visit: dateOfVisit.trim(),
       age: ageNum,
       gender,
@@ -158,7 +232,9 @@ function MalariaForm({onRunDiagnosis}: {onRunDiagnosis: (body: PatientPayload) =
   }, [
     onRunDiagnosis,
     patientId,
-    healthFacilityName,
+    patientIdReady,
+    healthFacilityChoice,
+    otherHealthFacilityName,
     dateOfVisit,
     age,
     gender,
@@ -189,50 +265,77 @@ function MalariaForm({onRunDiagnosis}: {onRunDiagnosis: (body: PatientPayload) =
         </View>
         <Text style={styles.title}>Malaria Clinical Assist</Text>
         <Text style={styles.sub}>
-          Offline-first screening with simulated AI prediction
+          On-device AI screening — works fully offline
         </Text>
+        {modelVersion ? (
+          <Text style={styles.modelVersion}>Model v{modelVersion}</Text>
+        ) : null}
       </View>
 
       <SectionCard badge="A" title="Administrative Information">
         <FormField
-          label="Patient ID (Anonymous Code)"
-          value={patientId}
-          onChangeText={setPatientId}
-          placeholder="Anonymous code"
+          label="Patient ID (Auto-generated)"
+          value={patientIdReady ? patientId : 'Generating…'}
+          editable={false}
+          placeholder="Generating patient ID…"
         />
-        <FormField
-          label="Health Facility Name"
-          value={healthFacilityName}
-          onChangeText={setHealthFacilityName}
-          placeholder="Facility name"
-        />
-        <FormField
-          label="Date of Visit"
-          value={dateOfVisit}
-          onChangeText={setDateOfVisit}
-          placeholder="YYYY-MM-DD"
-        />
+        <View style={styles.adminRow}>
+          <View style={styles.adminFacility}>
+            <SelectField
+              label="Health Facility Name"
+              value={healthFacilityChoice}
+              options={[...HEALTH_FACILITIES, HEALTH_FACILITY_OTHER]}
+              onChange={setHealthFacilityChoice}
+            />
+          </View>
+          <View style={styles.adminDate}>
+            <DateField
+              label="Date of Visit"
+              value={dateOfVisit}
+              onChange={setDateOfVisit}
+              maximumDate={new Date()}
+              minimumDate={new Date(new Date().getFullYear() - 10, 0, 1)}
+            />
+          </View>
+        </View>
+        {healthFacilityChoice === HEALTH_FACILITY_OTHER ? (
+          <FormField
+            label="Health Facility Name"
+            value={otherHealthFacilityName}
+            onChangeText={setOtherHealthFacilityName}
+            placeholder="Enter health facility name"
+          />
+        ) : null}
       </SectionCard>
 
       <SectionCard badge="B" title="Patient Demographics">
-        <FormField
-          label="Age"
-          keyboardType="number-pad"
-          value={age}
-          onChangeText={setAge}
-        />
-        <SelectField
-          label="Gender (Male/Female)"
-          value={gender}
-          options={[...GENDER]}
-          onChange={setGender}
-        />
-        <FormField
-          label="Geographical Zone"
-          value={geographicalZone}
-          onChangeText={setGeographicalZone}
-          placeholder="Zone"
-        />
+        <View style={styles.demographicsRow}>
+          <View style={styles.demographicsAge}>
+            <FormField
+              label="Age"
+              keyboardType="number-pad"
+              value={age}
+              onChangeText={text => setAge(text.replace(/[^\d]/g, ''))}
+              maxLength={3}
+            />
+          </View>
+          <View style={styles.demographicsGender}>
+            <SelectField
+              label="Gender"
+              value={gender}
+              options={[...GENDER]}
+              onChange={setGender}
+            />
+          </View>
+          <View style={styles.demographicsZone}>
+            <FormField
+              label="Geographical Zone"
+              value={geographicalZone}
+              onChangeText={setGeographicalZone}
+              placeholder="Zone"
+            />
+          </View>
+        </View>
       </SectionCard>
 
       <SectionCard badge="C" title="Clinical Symptoms (Primary Inputs)">
@@ -266,10 +369,13 @@ function MalariaForm({onRunDiagnosis}: {onRunDiagnosis: (body: PatientPayload) =
       <SectionCard badge="D" title="Clinical Severity Indicators">
         <FormField
           label="Fever Duration (Days)"
-          keyboardType="decimal-pad"
+          keyboardType="number-pad"
           value={feverDurationDays}
-          onChangeText={setFeverDurationDays}
+          onChangeText={text =>
+            setFeverDurationDays(text.replace(/[^\d]/g, ''))
+          }
           placeholder="Days"
+          maxLength={2}
         />
         <YesNoField
           label="Anemia Signs (Yes/No)"
@@ -351,6 +457,39 @@ const styles = StyleSheet.create({
     marginTop: theme.spacing.xs + 2,
     textAlign: 'center',
     lineHeight: 20,
+  },
+  modelVersion: {
+    marginTop: theme.spacing.sm,
+    fontSize: 12,
+    fontWeight: '600',
+    color: theme.colors.primaryDark,
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+  },
+  demographicsRow: {
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+    alignItems: 'flex-start',
+  },
+  adminRow: {
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+    alignItems: 'flex-start',
+  },
+  adminFacility: {
+    flex: 1.4,
+  },
+  adminDate: {
+    flex: 1,
+  },
+  demographicsAge: {
+    flex: 0.7,
+  },
+  demographicsGender: {
+    flex: 1,
+  },
+  demographicsZone: {
+    flex: 1.3,
   },
   multiline: {minHeight: 88, textAlignVertical: 'top'},
   button: {

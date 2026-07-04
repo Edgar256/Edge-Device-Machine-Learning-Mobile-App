@@ -1,19 +1,27 @@
 {
   "name": "mobile",
-  "version": "0.0.1",
+  "version": "1.0.0",
   "private": true,
   "scripts": {
     "android": "react-native run-android",
     "ios": "react-native run-ios",
     "lint": "eslint .",
     "start": "react-native start",
-    "test": "jest"
+    "test": "jest",
+    "sync-models": "cp -R \"../Edge Device Malaria Machine Learning Model/models/tflite/\"* assets/models/ 2>/dev/null || echo 'Run export-tflite in Edge Device project first, or download model.tflite from GitHub'"
   },
   "dependencies": {
+    "@react-native-async-storage/async-storage": "^2.1.2",
+    "@react-native-community/datetimepicker": "^9.1.0",
+    "@react-native-community/geolocation": "^3.4.0",
+    "@react-native/new-app-screen": "0.85.1",
     "react": "19.2.3",
     "react-native": "0.85.1",
-    "@react-native/new-app-screen": "0.85.1",
-    "react-native-safe-area-context": "^5.5.2"
+    "react-native-blob-util": "^0.21.2",
+    "react-native-fast-tflite": "^3.0.1",
+    "react-native-nitro-modules": "^0.35.2",
+    "react-native-safe-area-context": "^5.5.2",
+    "semver": "^7.7.1"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",
@@ -30,6 +38,7 @@
     "@types/jest": "^29.5.13",
     "@types/react": "^19.2.0",
     "@types/react-test-renderer": "^19.1.0",
+    "@types/semver": "^7.5.8",
     "eslint": "^8.19.0",
     "jest": "^29.6.3",
     "prettier": "2.8.8",

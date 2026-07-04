@@ -76,8 +76,8 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.primary,
   },
   btnNoSelected: {
-    backgroundColor: theme.colors.textSecondary,
-    borderColor: theme.colors.textSecondary,
+    backgroundColor: theme.colors.danger,
+    borderColor: theme.colors.danger,
   },
   btnText: {fontSize: 15, fontWeight: '600', color: theme.colors.textSecondary},
   btnTextSelected: {color: '#fff'},
