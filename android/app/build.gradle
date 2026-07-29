@@ -72,6 +72,22 @@ def enableProguardInReleaseBuilds = false
  */
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
+def bundledModelFile = file("../../assets/models/v1.0.0/model.tflite")
+
+task copyBundledTfliteModel(type: Copy) {
+    from bundledModelFile
+    into "$projectDir/src/main/assets/models/v1.0.0"
+    doFirst {
+        if (!bundledModelFile.exists()) {
+            throw new GradleException(
+                "Missing bundled model at ${bundledModelFile}. Run npm run sync-models before building."
+            )
+        }
+    }
+}
+
+preBuild.dependsOn copyBundledTfliteModel
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -103,6 +119,7 @@ android {
             signingConfig signingConfigs.debug
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
+            manifestPlaceholders = [usesCleartextTraffic: "true"]
         }
     }
 }

@@ -5,9 +5,9 @@ import semver from 'semver';
 import {
   bundledFeatureSpec,
   bundledManifest,
-  bundledModelAsset,
   BUNDLED_MODEL_VERSION,
 } from './bundledModel';
+import {ensureBundledModelFilePath} from './bundledModelPath';
 import type {FeatureSpec, ModelManifest, ModelRelease} from './types';
 
 const APP_VERSION = '1.0.0';
@@ -21,6 +21,21 @@ const MANIFEST_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 type ModelSource =
   | {kind: 'bundled'; version: string}
   | {kind: 'file'; version: string; modelPath: string};
+
+export type ModelUpdateInfo = {
+  installedVersion: string;
+  latestVersion: string | null;
+  updateAvailable: boolean;
+  releaseDate: string | null;
+  sizeBytes: number | null;
+  releaseNotes: string | null;
+};
+
+export type ModelSyncResult = {
+  updated: boolean;
+  version: string;
+  message: string;
+};
 
 class ModelManager {
   private model: TfliteModel | null = null;
@@ -68,6 +83,118 @@ class ModelManager {
     return output[0];
   }
 
+  async fetchRemoteManifest(): Promise<ModelManifest | null> {
+    try {
+      const response = await fetch(MANIFEST_URL);
+      if (!response.ok) {
+        return null;
+      }
+      return (await response.json()) as ModelManifest;
+    } catch {
+      return null;
+    }
+  }
+
+  async getModelUpdateInfo(): Promise<ModelUpdateInfo> {
+    await this.initialize();
+    const manifest = await this.fetchRemoteManifest();
+    const installedVersion = this.activeVersion;
+    const sizeBytes = await this.getInstalledModelSizeBytes();
+
+    if (!manifest || !semver.valid(manifest.latest_version)) {
+      return {
+        installedVersion,
+        latestVersion: null,
+        updateAvailable: false,
+        releaseDate: null,
+        sizeBytes,
+        releaseNotes: null,
+      };
+    }
+
+    const latest = manifest.latest_version;
+    const release = manifest.releases[latest];
+    const updateAvailable = Boolean(
+      release &&
+        semver.valid(installedVersion) &&
+        semver.valid(latest) &&
+        semver.gt(latest, installedVersion) &&
+        semver.gte(APP_VERSION, release.min_app_version),
+    );
+
+    return {
+      installedVersion,
+      latestVersion: latest,
+      updateAvailable,
+      releaseDate: release?.created_at_utc ?? manifest.updated_at_utc ?? null,
+      sizeBytes,
+      releaseNotes: release?.release_notes ?? null,
+    };
+  }
+
+  async getInstalledModelSizeBytes(): Promise<number | null> {
+    try {
+      if (this.source.kind === 'file') {
+        const exists = await ReactNativeBlobUtil.fs.exists(this.source.modelPath);
+        if (exists) {
+          const stat = await ReactNativeBlobUtil.fs.stat(this.source.modelPath);
+          return stat.size ?? null;
+        }
+      }
+      const bundledPath = await ensureBundledModelFilePath();
+      const exists = await ReactNativeBlobUtil.fs.exists(bundledPath);
+      if (!exists) {
+        return null;
+      }
+      const stat = await ReactNativeBlobUtil.fs.stat(bundledPath);
+      return stat.size ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  async syncLatestModel(): Promise<ModelSyncResult> {
+    await this.initialize();
+
+    const manifest = await this.fetchRemoteManifest();
+    if (!manifest) {
+      throw new Error('Could not reach the model server. Check your internet connection.');
+    }
+
+    await AsyncStorage.setItem(LAST_CHECK_KEY, String(Date.now()));
+
+    const latest = manifest.latest_version;
+    if (!semver.valid(latest)) {
+      throw new Error('Remote manifest has an invalid version.');
+    }
+
+    const release = manifest.releases[latest];
+    if (!release) {
+      throw new Error(`No release found for version ${latest}.`);
+    }
+
+    if (!semver.gte(APP_VERSION, release.min_app_version)) {
+      throw new Error(
+        `Model v${latest} requires app v${release.min_app_version} or newer.`,
+      );
+    }
+
+    if (semver.lte(latest, this.activeVersion)) {
+      return {
+        updated: false,
+        version: this.activeVersion,
+        message: `Already on the latest model (v${this.activeVersion}).`,
+      };
+    }
+
+    await this.downloadAndActivate(latest, release);
+    return {
+      updated: true,
+      version: latest,
+      message: `Model updated to v${latest}.`,
+    };
+  }
+
   async checkForUpdates(force = false): Promise<void> {
     try {
       const lastCheck = await AsyncStorage.getItem(LAST_CHECK_KEY);
@@ -78,12 +205,11 @@ class ModelManager {
         }
       }
 
-      const response = await fetch(MANIFEST_URL);
-      if (!response.ok) {
+      const manifest = await this.fetchRemoteManifest();
+      if (!manifest) {
         return;
       }
 
-      const manifest = (await response.json()) as ModelManifest;
       await AsyncStorage.setItem(LAST_CHECK_KEY, String(Date.now()));
 
       const latest = manifest.latest_version;
@@ -111,7 +237,8 @@ class ModelManager {
   }
 
   private async loadBundledModel(): Promise<void> {
-    this.model = await loadTensorflowModel(bundledModelAsset, []);
+    const modelPath = await ensureBundledModelFilePath();
+    this.model = await loadTensorflowModel({url: `file://${modelPath}`}, []);
     this.featureSpec = bundledFeatureSpec;
     this.activeVersion = BUNDLED_MODEL_VERSION;
     this.source = {kind: 'bundled', version: BUNDLED_MODEL_VERSION};
