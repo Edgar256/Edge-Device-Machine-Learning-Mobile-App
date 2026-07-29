@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {AnimatedPressable} from './AnimatedPressable';
+import {AppLogo} from './AppLogo';
 import {shadow, theme} from '../theme';
 
 type Slide = {
@@ -19,8 +20,8 @@ type Slide = {
 
 const SLIDES: Slide[] = [
   {
-    icon: '🩺',
-    title: 'Welcome to Malaria Clinical Assist',
+    icon: 'logo',
+    title: 'Welcome to Malaria Clinical Assistant',
     description:
       'A mobile screening tool built for frontline health workers — designed to work offline in the field.',
     accent: theme.colors.primary,
@@ -137,7 +138,11 @@ export function WelcomeScreens({onComplete}: Props) {
               transform: [{scale: iconScale}],
             },
           ]}>
-          <Text style={styles.icon}>{slide.icon}</Text>
+          {slide.icon === 'logo' ? (
+            <AppLogo width={96} />
+          ) : (
+            <Text style={styles.icon}>{slide.icon}</Text>
+          )}
         </Animated.View>
         <Text style={styles.title}>{slide.title}</Text>
         <Text style={styles.description}>{slide.description}</Text>

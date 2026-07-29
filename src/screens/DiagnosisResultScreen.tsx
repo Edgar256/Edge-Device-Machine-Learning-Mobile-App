@@ -49,6 +49,9 @@ export function DiagnosisResultScreen({result, onNewDiagnosis}: Props) {
           <Text style={[styles.resultMain, isMalaria && styles.resultMainAlert]}>
             {result.label}
           </Text>
+          {result.model_version ? (
+            <Text style={styles.modelMeta}>Model v{result.model_version}</Text>
+          ) : null}
           <View style={styles.resultStats}>
             <View style={styles.statPill}>
               <Text style={styles.statLabel}>Confidence</Text>
@@ -127,6 +130,14 @@ const styles = StyleSheet.create({
     letterSpacing: -0.5,
   },
   resultMainAlert: {color: theme.colors.danger},
+  modelMeta: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: theme.colors.textMuted,
+    marginTop: theme.spacing.xs,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
   resultStats: {
     flexDirection: 'row',
     gap: theme.spacing.sm,

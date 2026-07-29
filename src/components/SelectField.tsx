@@ -87,11 +87,11 @@ const styles = StyleSheet.create({
   chevron: {fontSize: 14, color: theme.colors.textMuted},
   modalRoot: {flex: 1},
   backdrop: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(15, 23, 42, 0.45)',
   },
   sheetWrap: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     justifyContent: 'flex-end',
   },
   sheet: {

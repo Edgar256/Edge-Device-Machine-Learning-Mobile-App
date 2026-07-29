@@ -1,38 +1,34 @@
 # Malaria clinical assist (bare React Native)
 
-This folder is a **React Native CLI** app (no Expo). It mirrors the Streamlit fields and calls a small **FastAPI** server that loads the trained `joblib` model from `../malaria_model`.
+On-device malaria screening using a versioned **TFLite** model from the Edge Device ML project. Works fully offline; checks GitHub for model updates on launch.
 
 ## Prerequisites
 
 - Node.js >= 22 (see `package.json` engines)
 - Xcode + CocoaPods (iOS) or Android Studio / SDK (Android)
-- Python venv in `../malaria_model` with `requirements.txt` installed (includes `fastapi`, `uvicorn`)
 
-## 1) Start the predict API (on the same machine or a clinic laptop)
+## Model assets
 
-From `malaria_model` with the virtual environment active:
+Bundled fallback: `assets/models/v1.0.0/` (`model.tflite`, `feature_spec.json`, `metadata.json`).
+
+To refresh from the Edge Device project:
 
 ```bash
-cd ../malaria_model
-source .venv/bin/activate
-uvicorn api_server:app --host 0.0.0.0 --port 8765
+npm run sync-models
 ```
 
-Ensure `models/malaria_best_model.joblib` exists (`python src/train.py` if needed).
+Or download from GitHub:
 
-## 2) Point the app at the API
+```
+https://raw.githubusercontent.com/Edgar256/Optimised-Edge-Device-Machine-Learning-Model-For-Malaria-Diagnosis/dev/models/tflite/
+```
 
-Edit `src/config.ts`:
-
-- **iOS Simulator** on the same Mac as the API: default `http://127.0.0.1:8765` is fine.
-- **Android emulator**: default uses `http://10.0.2.2:8765` (host loopback).
-- **Physical phone**: set `API_BASE_URL` to `http://<your-computer-LAN-IP>:8765` (same Wi‑Fi as the laptop running uvicorn).
-
-## 3) Run the mobile app
+## Run the app
 
 ```bash
 cd mobile
 npm install
+cd ios && pod install && cd ..
 npm start
 # other terminal:
 npm run ios
@@ -47,7 +43,13 @@ npm run android
 | `npm start` | Metro bundler |
 | `npm run ios` | Build and run iOS |
 | `npm run android` | Build and run Android |
+| `npm run sync-models` | Copy TFLite artifacts from Edge Device ML repo |
+| `npm test` | Run unit tests (feature builder) |
+
+## OTA model updates
+
+On launch the app fetches `manifest.json` from GitHub (`dev` branch). If a newer semver is available and `min_app_version` is satisfied, it downloads and verifies `model.tflite` + `feature_spec.json` (SHA-256). Offline or failed updates keep the bundled/downloaded model.
 
 ## Privacy / scope
 
-The app sends the form JSON to your **self-hosted** API only. There is no cloud service in this template.
+All inference runs **on-device**. No patient data is sent to a cloud API for prediction.

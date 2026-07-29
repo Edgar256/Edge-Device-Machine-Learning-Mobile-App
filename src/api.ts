@@ -23,21 +23,7 @@ export type PredictResponse = {
   label: string;
   confidence: number;
   proba_malaria: number;
+  model_version?: string;
 };
 
-/** Heuristic bias plus randomness so repeated runs can differ. */
-function simulatePrediction(_body: PatientPayload): PredictResponse {
-  const proba_malaria = 0.05 + Math.random() * 0.9;
-  const isMalaria = proba_malaria >= 0.5;
-  const label = isMalaria ? 'Malaria' : 'Not Malaria';
-  const confidence = isMalaria ? proba_malaria : 1 - proba_malaria;
-
-  return {label, confidence, proba_malaria};
-}
-
-/** Returns prediction immediately — UI controls perceived latency. */
-export async function predictSimulated(
-  body: PatientPayload,
-): Promise<PredictResponse> {
-  return simulatePrediction(body);
-}
+export {predictOnDevice} from './ml/predictor';
